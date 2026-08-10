@@ -5,10 +5,10 @@ function vec = chebstar2(a,b,order)
     N=max(size(a));
     M=max(size(b));
     
-    if (max(size(a)) == order) == 0
+    if (N == order) == 0
         a=[a,zeros(1,order-N)];
     end
-    if (max(size(b)) == order) == 0
+    if (M == order) == 0
         b=[b,zeros(1,order-M)];
     end
     

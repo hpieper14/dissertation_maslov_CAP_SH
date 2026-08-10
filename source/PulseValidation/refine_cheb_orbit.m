@@ -1,7 +1,15 @@
 function x = refine_cheb_orbit(x, mflds, params)
+
+if params.isIntval
+    mflds = struct_intvaltodouble(mflds);
+    params = struct_intvaltodouble(params);
+    params.isIntval = 0;
+end
+
+
     disp('Refining Chebyshev coefficients via Newtons method.')
     k=0;
-    m=params.cheb.order;
+    m=params.pulse.order;
     while k < 150
         disp(['Newton iteration: ', num2str(k)])
                     
@@ -12,6 +20,11 @@ function x = refine_cheb_orbit(x, mflds, params)
 
         if vecnorm(fcn_vec)< params.tol 
             disp('Tolerance met.')
+            break
+        end
+
+        if vecnorm(fcn_vec)> 10^6
+            disp('Newton diverged.')
             break
         end
         
@@ -53,7 +66,9 @@ function x = refine_cheb_orbit(x, mflds, params)
         
         k=k+1;
     end
+
     disp('Error after performing Newtons method: ')
     disp(vecnorm(real(DF^(-1)*fcn_vec')))
+
 end
 

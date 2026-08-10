@@ -1,22 +1,30 @@
-function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
+function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params,DF,Am)
 
-    m = params.cheb.order;
+    if params.isIntval
+        zero = intval('0');
+    else
+        zero = 0;
+    end
+
+    m = params.pulse.order;
     N = params.mfld.order;
     
-    norms = get_Aa_norms(nu, x, params, mflds);
+    norms = get_Aa_norms(nu, x, params, Am);
 
     disp('Computing Y.')
 
     F = FHomoclinic(x, mflds, params);
     F = [F{1}; F{2}; F{3}; F{4}'; F{5}'; F{6}'; F{7}'];
     
-    delta_s = mflds.stable.error;
-    delta_u = mflds.unstable.error;
 
-    F(1:7) = F(1:7)+[delta_s*ones(3,1);delta_u*ones(4,1)];
-    
-    DF = DF_homoclinic(x, params, mflds);
-    Am = DF^(-1);
+    % See eqn 7.4 of paper 3
+    epsilon_s = mflds.stable.error; %Do these things match up with what we want?
+    epsilon_u = mflds.unstable.error;
+
+    F(1:3) = F(1:3)+epsilon_s*ones(3,1);
+    for k = 0:3
+        F(4+k*m) = F(4+k*m) + epsilon_u;
+    end
 
     vF_1=abs(Am(1,:)*F);
     vF_2=abs(Am(2,:)*F);
@@ -26,7 +34,7 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
     vF_6=abs(Am(3+2*m+1:3+3*m,:)*F);
     vF_7=abs(Am(3+3*m+1:3+4*m,:)*F);
 
-    Y=zeros(7,1);
+    Y=zero*zeros(7,1);
     
     nu_power=nu.^(0:m-1);
 
@@ -53,7 +61,7 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
 
     % We compute the norms of the sub operators of the operator B
     B=eye(4*m+3)-Am*DF;
-    B_norms=zeros(7,7);
+    B_norms=zero*zeros(7,7);
     B_norms(1:3,1:3)=abs(B(1:3,1:3));
     
     for j=4:7
@@ -73,7 +81,7 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
     B_norms(4:7,4:7)=max(K_B(4:7,4:7),0);
 
     % We compute the bound Z0
-    Z0=zeros(7,1);
+    Z0=zero*zeros(7,1);
     Z0(1:7)=sum(B_norms(1:7,1:7),2);
 
     disp('The bound Z0 (linear in r) is ')
@@ -170,7 +178,7 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
     p2 = mflds.stable.coeffs(:,:,2);
     p4 = mflds.stable.coeffs(:,:,4);
     
-    SUM_S = zeros(4,5);
+    SUM_S = zero*zeros(4,5);
     
     SUM_S(1,1)=sum(sum(powers_s11.*abs(p1)));
     SUM_S(2,1)=sum(sum(powers_s11.*abs(p2)));
@@ -208,7 +216,7 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
     q3 = mflds.unstable.coeffs(:,:,3);
     q4 = mflds.unstable.coeffs(:,:,4);
     
-    SUM_U = zeros(4,4);
+    SUM_U = zero*zeros(4,4);
     
     SUM_U(1,1)=sum(sum(powers_u11.*abs(q1)));
     SUM_U(2,1)=sum(sum(powers_u11.*abs(q2)));
@@ -236,12 +244,12 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
 
     disp('Computing z_inf.')
 
-    z_inf=zeros(7,1);
+    z_inf=zero*zeros(7,1);
 
-    z_inf(4)=(params.L/(2*m))*(nu+1/nu);
-    z_inf(5)=(params.L/(2*m))*(nu+1/nu);
-    z_inf(6)=(params.L/(2*m))*(nu+1/nu);
-    z_inf(7)=(params.L/(2*m))*(nu+1/nu)*(8*params.nu*norms.a1+48*norms.a1^2 +3 + params.mu);
+    z_inf(4)=(x.Lbvp/(2*m))*(nu+1/nu);
+    z_inf(5)=(x.Lbvp/(2*m))*(nu+1/nu);
+    z_inf(6)=(x.Lbvp/(2*m))*(nu+1/nu);
+    z_inf(7)=(x.Lbvp/(2*m))*(nu+1/nu)*(8*params.nu*norms.a1+48*norms.a1^2 +3 + params.mu);
     
     disp('The bound z_inf is ')
     disp(z_inf(4:7))
@@ -255,20 +263,20 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
     vI = [zeros(1,m),nu.^-(m:3*m)];
     x.a1 = [x.a1, zeros(1,2*m)];
 
-    [a1vI]=chebstar2(abs(x.a1),vI, 2*m);
-    [a1vIvI]=chebstar3(abs(x.a1),vI,vI, 3*m); 
-
+    [a1vI]=chebstar2(abs(x.a1),vI, 3*m);
+    [a1vIvI]=chebstar2(abs(a1vI),vI, 3*m); 
     
     % We compute the last part of the bound Z
     disp('Computing the last part of Z.')
+    
+    % See eqn 7.11 in paper 3
+    cte_s=(4*pi/(log(1/params.rho)))*epsilon_s*params.rho+2/(nu^m);
+    cte_u=(4*pi/(log(1/(1-ru_star))))*epsilon_u+2/(nu^m);
 
-    cte_s=(4*pi/(log(1/params.rho)))*delta_s*params.rho+2/(nu^m);
-    cte_u=(4*pi/(log(1/(1-ru_star))))*delta_u+2/(nu^m);
-
-    Z=zeros(7,3);
+    Z=zero*zeros(7,3);
     
      Z(1:3,1)=cte_s*sum(norms.A(1:3,1:3),2)+cte_u*sum(norms.A(1:3,4:7),2)+...
-        +params.L*abs(Am(1:3, 3+3*m+1:3+4*m))*(2*params.nu*a1vI(1:m)'+...
+        +x.Lbvp*abs(Am(1:3, 3+3*m+1:3+4*m))*(2*params.nu*a1vI(1:m)'+...
         2*params.nu*a1vI(3:m+2)' + 3*a1vIvI(1:m)' +3*a1vIvI(3:m+2)');
     
     
@@ -276,7 +284,7 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
       Z(4,1)=cte_s*sum(norms.A(4,1:3),2) ... 
         +cte_u*sum(abs(Am(4,4)) + abs(Am(4,3+m+1)) + abs(Am(4,3+2*m+1))+ abs(Am(4,3+3*m+1)))...
         +cte_u*sum(abs(Am(4:3+m,3+3*m+1)))...
-        +params.L*abs(Am(4, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
+        +x.Lbvp*abs(Am(4, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
         2*params.nu*a1vI(3:m+2)' + 3*a1vIvI(1:m)' +3*a1vIvI(3:m+2)').*nu_power')...
         + z_inf(4);
     
@@ -284,21 +292,21 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
     Z(5,1)=cte_s*sum(norms.A(5,1:3),2) ... 
         +cte_u*sum(abs(Am(3+m+1,4)) + abs(Am(3+m+1,3+m+1)) + abs(Am(3+m+1,3+2*m+1))+ abs(Am(3+m+1,3+3*m+1)))...
         +cte_u*sum(abs(Am(3+m+1:3+2*m,3+3*m+1)))...
-        +params.L*abs(Am(3+m+1, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
+        +x.Lbvp*abs(Am(3+m+1, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
         2*params.nu*a1vI(3:m+2)' + 3*a1vIvI(1:m)' +3*a1vIvI(3:m+2)').*nu_power')...
         + z_inf(5);
     
      Z(6,1)=cte_s*sum(norms.A(6,1:3),2) ... 
         +cte_u*sum(abs(Am(3+2*m+1,4)) + abs(Am(3+2*m+1,3+m+1)) + abs(Am(3+2*m+1,3+2*m+1))+ abs(Am(3+2*m+1,3+3*m+1)))...
         +cte_u*sum(abs(Am(3+2*m+1:3+3*m,3+3*m+1)))...
-        +params.L*abs(Am(3+2*m+1, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
+        +x.Lbvp*abs(Am(3+2*m+1, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
         2*params.nu*a1vI(3:m+2)' + 3*a1vIvI(1:m)' +3*a1vIvI(3:m+2)').*nu_power')...
         + z_inf(6);
     
      Z(7,1)=cte_s*sum(norms.A(7,1:3),2) ... 
         +cte_u*sum(abs(Am(3+3*m+1,4)) + abs(Am(3+3*m+1,3+m+1)) + abs(Am(3+3*m+1,3+2*m+1))+ abs(Am(3+3*m+1,3+3*m+1)))...
         +cte_u*sum(abs(Am(3+3*m+1:3+4*m,3+3*m+1)))...
-        +params.L*abs(Am(3+3*m+1, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
+        +x.Lbvp*abs(Am(3+3*m+1, 3+3*m+1:3+4*m))*((2*params.nu*a1vI(1:m)'+...
         2*params.nu*a1vI(3:m+2)' + 3*a1vIvI(1:m)' +3*a1vIvI(3:m+2)').*nu_power')...
         + z_inf(7);
     
@@ -306,9 +314,9 @@ function [Y,Z, Z0] = get_radii_poly_coeffs(nu,x,mflds,params)
     
    Z(1:7,2)=norms.A(1:7,1)*LAMBDA_S_1+norms.A(1:7,2)*LAMBDA_S_2+norms.A(1:7,3)*LAMBDA_S_4+...
         +norms.A(1:7,4)*LAMBDA_U_1+norms.A(1:7,5)*LAMBDA_U_2+norms.A(1:7,6)*LAMBDA_U_3+...
-        +norms.A(1:7,7)*(LAMBDA_U_4+params.L*(nu+1/nu)*(8*params.nu+256*norms.a1));
+        +norms.A(1:7,7)*(LAMBDA_U_4+x.Lbvp*(nu+1/nu)*(8*params.nu+256*norms.a1));
 
-   Z(1:7,3)=norms.A(1:7,7)*48*params.L*(nu+1/nu);
+   Z(1:7,3)=norms.A(1:7,7)*48*x.Lbvp*(nu+1/nu);
 
    disp('The last part of the bound Z is ')
     disp(mid(Z))
